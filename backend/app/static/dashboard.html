@@ -1,0 +1,79 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Arrival dashboard</title>
+<style>
+body{margin:0;font:17px/1.5 "Trebuchet MS",sans-serif;background:#f5f7f4;color:#16241f}
+header{background:#123c32;color:#f2b705;padding:12px 16px;font-size:20px}main{max-width:900px;margin:auto;padding:16px}
+button,input,select{font:inherit;padding:10px 14px;margin:3px;border:1px solid #123c32;border-radius:6px}button{background:#123c32;color:#fff;cursor:pointer}
+nav button{background:none;color:#123c32}nav button.on{background:#f2b705}
+.t{background:#fff;border-top:6px solid #f2b705;border-bottom:2px dashed #999;padding:12px;margin:12px 0}.late{color:#a8321f;font-weight:bold}
+</style><header>Arrival dashboard</header><main id="m"></main>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const btn=(l,f,c='')=>`<button class="${c}" onclick="${f}">${l}</button>`, val=id=>$('#'+id).value.trim();
+const time=s=>new Date(s).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+let cfg, session=JSON.parse(sessionStorage.s||'null'), me, list=[], r, tab='New';
+async function auth(type,body){
+  const res=await fetch(`${cfg.url}/auth/v1/token?grant_type=${type}`,{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!res.ok){session=null;sessionStorage.removeItem('s');throw Error('Sign in failed. Check your email and password.')}
+  session=await res.json();sessionStorage.s=JSON.stringify(session)}
+async function api(path,body,method,extra={},retry=true){
+  const res=await fetch(path,{method:method||(body?'POST':'GET'),headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',...extra},body:body&&JSON.stringify(body)});
+  if(res.status==401&&retry){await auth('refresh_token',{refresh_token:session.refresh_token});return api(path,body,method,extra,false)}
+  const d=await res.json().catch(()=>null);
+  if(!res.ok)throw Error(typeof d?.detail=='string'?d.detail:'Request failed. Check the values you entered.');
+  return d}
+const act=async f=>{try{await f();await draw()}catch(e){alert(e.message);if(!session)draw()}};
+const login=()=>act(()=>auth('password',{email:val('em'),password:$('#pw').value}));
+const logout=()=>{sessionStorage.removeItem('s');location.reload()};
+
+async function draw(){
+  if(!session){$('#m').innerHTML=`<h2>Sign in</h2><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password">${btn('Sign in','login()')}`;return}
+  me=await api('/me');list=await api('/my/restaurants');r=list.find(x=>x.id==r?.id)||list[0];
+  const waiting=me.is_admin?await api('/admin/restaurants'):[];
+  const admin=waiting.map(w=>`<div class="t">${esc(w.name)}, ${esc(w.address)} ${btn('Approve',`approve('${w.id}')`)}</div>`).join('');
+  if(!r){$('#m').innerHTML=`${btn('Sign out','logout()')}<h2>Add your restaurant</h2><input id="rn" placeholder="Name"><input id="ra" placeholder="Address">
+    <input id="la" type="number" step="any" value="18.5204" aria-label="Latitude"><input id="lo" type="number" step="any" value="73.8567" aria-label="Longitude">
+    <input id="cap" type="number" value="2" aria-label="Orders cooked at once">${btn('Create restaurant','register()')}`;return}
+  $('#m').innerHTML=`<select onchange="r={id:this.value};draw()">${list.map(x=>`<option value="${x.id}" ${x.id==r.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+  ${btn(r.accepting_orders?'Stop taking orders':'Start taking orders',`toggleOpen()`)} ${btn('Sign out','logout()')}
+  <p>${r.verified_at?'Approved':'Waiting for admin approval'}, ${r.accepting_orders?'taking orders':'closed'}</p>
+  ${admin?'<h3>Restaurants to approve</h3>'+admin:''}
+  <nav>${['New','Scheduled','Preparing','Ready','Done','Walk-in','Menu'].map(t=>btn(t,`tab='${t}';draw()`,t==tab?'on':'')).join('')}</nav><div id="v"></div>`;
+  await view()}
+const states={New:'awaiting_acceptance',Scheduled:'scheduled',Preparing:'preparing',Ready:'ready'};
+const next={awaiting_acceptance:[['Accept','accepted'],['Reject','rejected']],scheduled:[['Start preparing','preparing'],['Cancel','cancelled']],preparing:[['Mark ready','ready']],ready:[['Collected','completed']]};
+async function view(){
+  if(tab=='Menu'){$('#v').innerHTML=r.items.map(i=>`<div class="t">${esc(i.name)}, ₹${i.price_paise/100}, ${Math.round(i.base_prep_seconds/6)/10} min
+      ${btn(i.available?'Mark sold out':'Mark available',`stock('${i.id}',${!i.available})`)} ${btn('Place test order',`testOrder('${i.id}')`)}</div>`).join('')+
+      `<h3>Add item</h3><input id="in" placeholder="Name"><input id="ip" type="number" placeholder="Price ₹"><input id="im" type="number" placeholder="Minutes">${btn('Add item','addItem()')}`;return}
+  if(tab=='Walk-in'){
+    if(!$('#wl'))$('#v').innerHTML=r.items.map(i=>`<div class="t">${esc(i.name)} <input type="number" min="0" max="50" value="0" data-i="${i.id}" aria-label="Quantity"></div>`).join('')+btn('Add to kitchen queue','addWalkin()')+'<div id="wl"></div>';
+    const w=await api(`/restaurants/${r.id}/walkins`);
+    if($('#wl'))$('#wl').innerHTML=w.map(o=>`<div class="t">${esc(o.items)}, ${o.status}, added ${time(o.created_at)}<div>${o.status=='queued'?btn('Start',`walk('${o.id}','preparing')`):''}${btn('Ready',`walk('${o.id}','ready')`)}${btn('Cancel',`walk('${o.id}','cancelled')`)}</div></div>`).join('')||'<p>No walk-ins in the queue.</p>';return}
+  const done=tab=='Done', rows=await api(`/restaurants/${r.id}/${done?'history':'orders'}`);
+  const shown=done?rows:rows.filter(o=>o.status==states[tab]);
+  if($('#v'))$('#v').innerHTML=shown.map(o=>`<div class="t"><b>#${o.id.slice(0,6)}</b> ${o.status.replaceAll('_',' ')}, ₹${o.total_paise/100}<br>
+    ${(o.items||[]).map(i=>i.quantity+' × '+esc(i.name)).join(', ')}<br>Wanted ${time(o.requested_ready_at)}${done?'':', estimated '+time(o.estimated_ready_at)}
+    ${o.late_min>=5?`<div class="late">About ${o.late_min} minutes late</div>`:''}<div>${(next[o.status]||[]).map(([l,s])=>btn(l,`move('${o.id}','${s}')`)).join('')}
+    ${['scheduled','preparing'].includes(o.status)?btn('Add 5 min',`more('${o.id}')`):''}</div></div>`).join('')||'No orders here.'}
+let wkey=String(Date.now());
+const addWalkin=()=>act(async()=>{const lines=[...document.querySelectorAll('[data-i]')].filter(e=>+e.value>0).map(e=>({item_id:e.dataset.i,quantity:+e.value}));
+  if(!lines.length)throw Error('Enter a quantity first');await api(`/restaurants/${r.id}/walkins`,{lines,key:wkey});wkey=String(Date.now())});
+const walk=(id,status)=>act(()=>api(`/restaurants/${r.id}/walkins/${id}/status`,{status}));
+const register=()=>act(async()=>{const capacity=+val('cap');if(!(capacity>=1&&capacity<=50))throw Error('Orders cooked at once must be 1 to 50');
+  const x=await api('/restaurants',{name:val('rn'),address:val('ra'),latitude:+val('la'),longitude:+val('lo')});
+  await api(`/restaurants/${x.id}/stations`,{name:'Kitchen',capacity});await api(`/restaurants/${x.id}/categories`,{name:'Menu'})});
+const addItem=()=>act(async()=>{
+  const station=r.stations[0]||await api(`/restaurants/${r.id}/stations`,{name:'Kitchen',capacity:2});
+  const category=r.categories[0]||await api(`/restaurants/${r.id}/categories`,{name:'Menu'});
+  await api(`/restaurants/${r.id}/items`,{station_id:station.id,category_id:category.id,name:val('in'),price_paise:Math.round(val('ip')*100),base_prep_seconds:Math.round(val('im')*60)})});
+const approve=id=>act(()=>api(`/admin/restaurants/${id}/verify`,null,'POST'));
+const toggleOpen=()=>act(()=>api(`/restaurants/${r.id}/accepting`,{value:!r.accepting_orders},'PATCH'));
+const stock=(id,value)=>act(()=>api(`/restaurants/${r.id}/items/${id}`,{value},'PATCH'));
+const testOrder=id=>act(async()=>{const lines=[{item_id:id,quantity:1}], want=Date.now()+20*60000;
+  const q=await api(`/restaurants/${r.id}/quote`,{lines,requested_ready_at:new Date(want).toISOString()});
+  await api('/orders',{restaurant_id:r.id,lines:[{item_id:id,quantity:1}],payment_method:'counter',requested_ready_at:new Date(Math.max(want,Date.parse(q.earliest_ready_at)+60000)).toISOString()},'POST',{'Idempotency-Key':'test-'+Date.now()});tab='New'});
+const move=(id,status)=>act(()=>api(`/orders/${id}/status`,{status}));
+const more=id=>act(()=>api(`/orders/${id}/add-time`,{minutes:5}));
+(async()=>{cfg=await (await fetch('/config')).json();act(async()=>{})})();
+setInterval(()=>{if(session&&r&&tab!='Menu'&&$('#v'))view().catch(()=>{})},5000);
+</script>

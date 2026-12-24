@@ -1,0 +1,66 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Arrival</title>
+<style>
+body{margin:0;font:16px/1.5 "Trebuchet MS",sans-serif;background:#f5f7f4;color:#16241f}
+nav{background:#123c32;padding:12px 16px;display:flex;gap:18px}nav a{color:#fff}nav b{color:#f2b705;margin-right:auto;font-size:20px}
+main{max-width:760px;margin:auto;padding:16px}button,input,select{font:inherit;padding:8px 12px;border:1px solid #123c32;border-radius:6px;margin:2px}
+button{background:#123c32;color:#fff;cursor:pointer}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #d5ddd8;padding:8px 0}
+.t{background:#fff;border-top:6px solid #f2b705;padding:12px;margin:12px 0;border-bottom:2px dashed #999}.late{color:#a8321f;font-weight:bold}input[type=number]{width:70px}
+</style>
+<nav><b>Arrival</b><a href="#order">Order</a><a href="#outlet">Outlet</a><a href="#admin">Admin</a></nav><main id="m"></main>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+const token=localStorage.t||(localStorage.t=rid()), at=s=>new Date(s*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+let key=rid(), oid=+sessionStorage.oid||1, pin=sessionStorage.pin||'', akey=sessionStorage.akey||'', outlets=[];
+async function api(url,body,h={},method){
+  const r=await fetch('/api/'+url,{method:method||(body?'POST':'GET'),headers:{'Content-Type':'application/json','x-token':token,...h},body:body&&JSON.stringify(body)});
+  const d=await r.json(); if(!r.ok) throw Error(typeof d.detail=='string'?d.detail:'Check the values you entered'); return d}
+const act=async f=>{try{await f();await show()}catch(e){alert(e.message)}};
+const btn=(label,call)=>`<button onclick="${call}">${label}</button>`;
+const ticket=(o,extra)=>`<div class="t"><b>${esc(o.bill)}</b> ${o.walkin?'(walk-in)':''} ${o.status.replaceAll('_',' ')}<br>
+${o.lines.map(l=>l.qty+' × '+esc(l.name)).join(', ')}<br>₹${o.total}, wanted ${at(o.requested)}${o.eta?', estimated '+at(o.eta):''}
+${o.late_min>=5?`<div class="late">Delayed by about ${o.late_min} minutes because of high demand</div>`:''}<div>${extra}</div></div>`;
+const picked=()=>[...document.querySelectorAll('[data-i]')].filter(e=>+e.value>0).map(e=>({item_id:+e.dataset.i,qty:+e.value}));
+const qty=i=>i.available?`<input type="number" min="0" max="20" value="0" data-i="${i.id}" aria-label="Quantity of ${esc(i.name)}">`:'Sold out';
+
+async function customer(){
+  outlets=(await api('outlets')).filter(o=>o.approved);
+  const o=outlets.find(x=>x.id==oid)||outlets[0];
+  const d=new Date(Date.now()+15*60000).toTimeString().slice(0,5);
+  $('#m').innerHTML=`<h2>Skip the queue</h2><select onchange="oid=+this.value;show()">${outlets.map(x=>`<option value="${x.id}" ${x==o?'selected':''}>${esc(x.name)}${x.open?'':' (closed)'}</option>`).join('')}</select>
+  ${o.items.map(i=>`<div class="row"><span>${esc(i.name)}, ₹${i.price}</span>${qty(i)}</div>`).join('')}
+  <p>Ready at <input type="time" id="when" value="${d}"> ${btn('Place order, pay at counter',`place(${o.id})`)}</p><h3>Your orders</h3><div id="mine"></div>`;
+  await mine()}
+async function mine(){$('#mine').innerHTML=(await api('orders')).map(o=>ticket(o,['awaiting_acceptance','scheduled'].includes(o.status)?btn('Cancel order',`cancel(${o.id})`):'')).join('')||'No orders yet.'}
+const place=id=>act(async()=>{const [h,m]=$('#when').value.split(':'), t=new Date();t.setHours(h,m,59,0);
+  await api('orders',{outlet_id:id,lines:picked(),requested:t/1000|0,key});key=rid()});
+const cancel=id=>act(()=>api(`orders/${id}/cancel`,null,{},'POST'));
+
+const next={awaiting_acceptance:[['Accept','accepted'],['Reject','rejected']],scheduled:[['Start preparing','preparing'],['Cancel','cancelled']],preparing:[['Mark ready','ready']],ready:[['Collected and paid','completed']]};
+const K=()=>({'x-key':pin}), post=(path,body)=>act(()=>api(`outlet/${oid}/${path}`,body,K(),'POST'));
+function login(label,fn){$('#m').innerHTML=`<h2>${label}</h2><div id="f"></div>`;$('#f').innerHTML=fn}
+async function outlet(){
+  if(!pin){outlets=await api('outlets');return login('Outlet sign in',`<select id="o">${outlets.map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select><input id="p" type="password" placeholder="PIN">${btn('Sign in',"act(()=>{oid=sessionStorage.oid=+$('#o').value;pin=sessionStorage.pin=$('#p').value})")}`)}
+  const d=await api('outlet/'+oid,null,K());
+  if(!$('#board'))$('#m').innerHTML=`<div id="board"></div><h3>Walk-in order</h3>${d.items.map(i=>`<div class="row"><span>${esc(i.name)}</span>${qty(i)}</div>`).join('')}${btn('Add to kitchen queue','walk()')}
+  <h3>Menu</h3><div id="menu"></div><input id="n" placeholder="Item name"><input id="pr" type="number" placeholder="₹"><input id="mi" type="number" placeholder="min">${btn('Add item','addItem()')}`;
+  $('#board').innerHTML=`<h2>${esc(d.outlet.name)}</h2><p>Collected sales ₹${d.sales} ${btn(d.outlet.open?'Close outlet':'Open outlet',"post('toggle')")} ${btn('Sign out',"pin=sessionStorage.pin='';$('#m').innerHTML='';show()")}</p>
+  ${d.orders.map(o=>ticket(o,next[o.status].map(([l,s])=>btn(l,`post('order/${o.id}/${s}')`)).join(''))).join('')||'No active orders.'}`;
+  $('#menu').innerHTML=d.items.map(i=>`<div class="row"><span>${esc(i.name)}, ₹${i.price}, ${i.prep/60} min</span>${btn(i.available?'Mark sold out':'Mark available',`post('toggle?item=${i.id}')`)}</div>`).join('')}
+const walk=()=>act(async()=>{await api(`outlet/${oid}/walkin`,{outlet_id:oid,lines:picked(),requested:0,key},K());key=rid();$('#m').innerHTML=''});
+const addItem=()=>act(async()=>{await api(`outlet/${oid}/items`,{name:$('#n').value,price:+$('#pr').value,minutes:+$('#mi').value},K());$('#m').innerHTML=''});
+
+async function admin(){
+  if(!akey)return login('Admin sign in',`<input id="a" type="password" placeholder="Admin key">${btn('Sign in',"act(()=>{akey=sessionStorage.akey=$('#a').value})")}`);
+  const d=await api('admin',null,{'x-key':akey});
+  $('#m').innerHTML=`<h2>Outlets</h2>${d.map(o=>`<div class="row"><span><b>${esc(o.name)}</b> (${o.code}), PIN ${o.pin}<br>${o.orders} orders, ₹${o.sales} collected</span>${btn(o.approved?'Suspend':'Approve',`act(()=>api('admin/outlets/${o.id}/toggle',null,{'x-key':akey},'POST'))`)}</div>`).join('')}
+  <h3>Add outlet</h3><input id="on" placeholder="Name"><input id="oc" placeholder="Bill code, e.g. BRG" maxlength="3"><input id="ok" type="number" value="2" aria-label="Orders cooked at once">${btn('Add outlet','addOutlet()')}`}
+const addOutlet=()=>act(()=>api('admin/outlets',{name:$('#on').value,code:$('#oc').value.toUpperCase(),capacity:+$('#ok').value},{'x-key':akey}));
+
+async function show(){
+  const v=location.hash;
+  try{await(v=='#outlet'?outlet():v=='#admin'?admin():customer())}
+  catch(e){if(v=='#outlet')pin=sessionStorage.pin='';if(v=='#admin')akey=sessionStorage.akey='';alert(e.message)}}
+onhashchange=()=>{$('#m').innerHTML='';show()};show();
+setInterval(()=>{if(location.hash=='#outlet'&&pin)show();else if($('#mine'))mine()},5000);
+</script>

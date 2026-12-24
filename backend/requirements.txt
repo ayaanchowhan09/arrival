@@ -1,0 +1,7 @@
+fastapi>=0.121
+uvicorn
+psycopg[binary]
+pyjwt[crypto]
+python-dotenv
+pytest
+httpx
