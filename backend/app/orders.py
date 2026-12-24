@@ -6,6 +6,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 from app.core import require_staff
 from app.domain.order_state import InvalidTransition, check_transition
+from app.payments import refund_if_paid
 from app.kitchen import earliest, job_specs
 from app.queue import lock, record_history, refresh
 from app.restaurants import DB, User
@@ -134,5 +135,7 @@ def change(oid: UUID, c: Change, user=User, conn=DB):
         conn.execute(f"UPDATE preparation_jobs SET {column}=now() WHERE order_id=%s", (oid,))
     if c.status == "ready":
         record_history(conn, "order_id", oid)
+    if c.status in ("cancelled", "rejected"):
+        refund_if_paid(conn, oid)
     refresh(conn, rid)
     return show(get(conn, oid))

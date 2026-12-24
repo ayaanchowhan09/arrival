@@ -78,3 +78,31 @@ def test_order_flow(monkeypatch):
     assert c.get(base + "/orders", headers=owner).json()[0]["late_min"] == 0
     history = c.get("/orders", headers=cust).json()
     assert history[0]["restaurant"] == "Test" and history[0]["items"][0]["name"] == "Shawarma"
+    # Online payment with a stand-in for Razorpay (the real API is not called)
+    import hashlib, hmac
+    from app import payments
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_x")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "s3cret")
+    def fake(method, path, body=None):
+        if path == "/orders": return {"id": "order_1"}
+        if path == "/payments/pay_1": return {"order_id": "order_1", "amount": 12000, "status": "captured"}
+        if path.endswith("/refunds"): return {"items": []}
+        if path.endswith("/refund"): return {"id": "rfnd_1", "status": "processed"}
+        raise AssertionError(path)
+    monkeypatch.setattr(payments, "rzp", fake)
+    online = body | {"payment_method": "online",
+                     "requested_ready_at": (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()}
+    o = order("key-online", online).json()
+    assert o["status"] == "payment_pending"
+    u = f"/orders/{o['id']}"
+    assert c.post(u + "/pay", headers=cust).json()["razorpay_order_id"] == "order_1"
+    proof = {"razorpay_payment_id": "pay_1", "razorpay_signature": "bad"}
+    assert post(u + "/verify", proof, cust).status_code == 400
+    proof["razorpay_signature"] = hmac.new(b"s3cret", b"order_1|pay_1", hashlib.sha256).hexdigest()
+    assert post(u + "/verify", proof, cust).status_code == 200
+    assert post(u + "/verify", proof, cust).status_code == 200      # repeat is harmless
+    mine = lambda: next(x for x in c.get("/orders", headers=cust).json() if x["id"] == o["id"])
+    assert mine()["status"] == "awaiting_acceptance"
+    assert post(u + "/status", {"status": "rejected"}).status_code == 200
+    assert mine()["status"] == "refunded"
+    assert c.get(base + "/payments", headers=owner).json()[0]["refund"] == "processed"

@@ -38,7 +38,7 @@ def pending(user=User, conn=DB):
 def history(rid: UUID, user=User, conn=DB):
     require_staff(conn, rid, user)
     return conn.execute("""SELECT id,status,total_paise,requested_ready_at FROM orders WHERE restaurant_id=%s
-        AND status IN ('completed','rejected','cancelled') ORDER BY created_at DESC LIMIT 30""", (rid,)).fetchall()
+        AND status IN ('completed','rejected','cancelled','refund_pending','refunded') ORDER BY created_at DESC LIMIT 30""", (rid,)).fetchall()
 
 class Extra(BaseModel):
     minutes: int = Field(ge=1, le=60)

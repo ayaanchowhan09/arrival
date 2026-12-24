@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'api.dart';
 
 void _toast(BuildContext c, Object e) =>
@@ -137,7 +138,7 @@ class _MenuState extends State<MenuScreen> {
     change(() => ready = d);
   }
 
-  Future<void> order() async {
+  Future<void> order(String method) async {
     setState(() => busy = true);
     try {
       final lines = [for (final e in cart.entries) {'item_id': e.key, 'quantity': e.value}];
@@ -164,14 +165,14 @@ class _MenuState extends State<MenuScreen> {
         }
         key = 'app-${DateTime.now().microsecondsSinceEpoch}';
       }
-      await Api.call('/orders', key: key, body: {
+      final created = await Api.call('/orders', key: '$key-$method', body: {
         'restaurant_id': widget.id,
         'lines': lines,
-        'payment_method': 'counter',
+        'payment_method': method,
         'requested_ready_at': ready.toUtc().toIso8601String(),
       });
       if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const OrdersScreen()));
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => OrdersScreen(payId: method == 'online' ? created['id'] : null)));
       return;
     } catch (e) {
       if (e is ApiError) key = null;
@@ -227,7 +228,8 @@ class _MenuState extends State<MenuScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   OutlinedButton.icon(onPressed: busy ? null : pickTime, icon: const Icon(Icons.schedule), label: Text('Ready at ${TimeOfDay.fromDateTime(ready).format(context)}')),
-                  FilledButton(onPressed: busy ? null : order, child: Text('Place order, pay ₹${total / 100} at counter')),
+                  FilledButton(onPressed: busy ? null : () => order('online'), child: Text('Pay ₹${total / 100} online')),
+                  TextButton(onPressed: busy ? null : () => order('counter'), child: const Text('Pay at counter instead')),
                 ]),
               ),
             ),
@@ -236,7 +238,8 @@ class _MenuState extends State<MenuScreen> {
 }
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key});
+  const OrdersScreen({super.key, this.payId});
+  final String? payId;
   @override
   State<OrdersScreen> createState() => _OrdersState();
 }
@@ -250,11 +253,55 @@ class _OrdersState extends State<OrdersScreen> {
     'scheduled': 'Accepted',
     'preparing': 'Being prepared',
     'ready': 'Ready for pickup',
+    'payment_pending': 'Payment not completed',
+    'refund_pending': 'Refund in progress',
+    'refunded': 'Refunded',
   };
+  final razorpay = Razorpay();
+  String? paying;
+
+  Future<void> pay(String id) async {
+    try {
+      final p = await Api.call('/orders/$id/pay', body: {});
+      paying = id;
+      razorpay.open({
+        'key': p['key_id'],
+        'order_id': p['razorpay_order_id'],
+        'amount': p['amount'],
+        'name': 'Arrival',
+      });
+    } catch (e) {
+      if (mounted) _toast(context, e);
+    }
+  }
+
+  Future<void> paid(PaymentSuccessResponse r) async {
+    try {
+      await Api.call('/orders/$paying/verify',
+          body: {'razorpay_payment_id': r.paymentId, 'razorpay_signature': r.signature});
+    } catch (e) {
+      if (mounted) _toast(context, e);
+    }
+    await load();
+  }
+
+  Future<void> check(String id) async {
+    try {
+      await Api.call('/orders/$id/sync', body: {});
+      await load();
+    } catch (e) {
+      if (mounted) _toast(context, e);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, paid);
+    razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
+      if (mounted) _toast(context, ApiError('Payment not completed. You can try again.'));
+    });
+    if (widget.payId != null) pay(widget.payId!);
     load();
     timer = Timer.periodic(const Duration(seconds: 5), (_) => load());
   }
@@ -262,6 +309,7 @@ class _OrdersState extends State<OrdersScreen> {
   @override
   void dispose() {
     timer?.cancel();
+    razorpay.clear();
     super.dispose();
   }
 
@@ -299,11 +347,15 @@ class _OrdersState extends State<OrdersScreen> {
                         Text(labels[o['status']] ?? o['status'], style: Theme.of(context).textTheme.headlineSmall),
                         Text([for (final i in o['items']) '${i['quantity']} × ${i['name']}'].join(', ')),
                         Text('₹${o['total_paise'] / 100}, requested for ${_time(context, o['requested_ready_at'])}'),
-                        if (labels.containsKey(o['status']) && o['status'] != 'ready' && o['late_min'] >= 5)
+                        if (const ['awaiting_acceptance', 'scheduled', 'preparing'].contains(o['status']) && o['late_min'] >= 5)
                           Text(
                               'Your order may be delayed by about ${o['late_min']} minutes because of high demand. New estimate: ${_time(context, o['estimated_ready_at'])}',
                               style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                        if (o['status'] == 'awaiting_acceptance' || o['status'] == 'scheduled')
+                        if (o['status'] == 'payment_pending')
+                          FilledButton(onPressed: () => pay(o['id']), child: const Text('Pay now')),
+                        if (o['status'] == 'payment_pending' || o['status'] == 'refund_pending')
+                          TextButton(onPressed: () => check(o['id']), child: const Text('Check status')),
+                        if (const ['payment_pending', 'awaiting_acceptance', 'scheduled'].contains(o['status']))
                           TextButton(onPressed: () => cancel(o['id']), child: const Text('Cancel order')),
                       ]),
                     ),
