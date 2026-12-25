@@ -133,3 +133,10 @@ def test_order_flow(monkeypatch):
             now()-interval '1 day', now(), 'stale-key', 'h' FROM users LIMIT 1 RETURNING id""", (rid,)).fetchone()["id"]
         expire_unanswered(conn)
         assert conn.execute("SELECT status FROM orders WHERE id=%s", (old,)).fetchone()["status"] == "rejected"
+    # A refund that is pending at first completes without the customer doing anything
+    from app.notify import check_refunds
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as conn:
+        conn.execute("UPDATE orders SET status='refund_pending' WHERE id=%s", (o["id"],))
+        monkeypatch.setattr(payments, "rzp", lambda *a: {"items": [{"id": "rfnd_1", "status": "processed"}]})
+        check_refunds(conn)
+    assert mine()["status"] == "refunded"

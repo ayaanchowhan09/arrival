@@ -72,6 +72,13 @@ def expire_unanswered(conn):
                 conn.execute("UPDATE preparation_jobs SET cancelled_at=now() WHERE order_id=%s", (o["id"],))
                 refund_if_paid(conn, o["id"])
 
+def check_refunds(conn):
+    """Razorpay may finish a refund later; ask again until it does."""
+    for o in conn.execute("SELECT id, restaurant_id FROM orders WHERE status='refund_pending'").fetchall():
+        with conn.transaction():
+            lock(conn, o["restaurant_id"])
+            refund_if_paid(conn, o["id"])
+
 def monitor(conn):
     """Delay prediction: recompute every restaurant that has live orders."""
     live = conn.execute("""SELECT DISTINCT restaurant_id AS id FROM orders
@@ -92,6 +99,8 @@ def run(stop):
     while not stop.wait(3):
         try:
             with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as conn:
+                if tick % 5 == 0:  # about every 15 seconds
+                    check_refunds(conn)
                 if tick % 20 == 0:
                     expire_unanswered(conn)
                     monitor(conn)
