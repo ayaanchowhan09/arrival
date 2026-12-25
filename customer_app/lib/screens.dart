@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'api.dart';
 import 'push.dart';
+import 'theme.dart';
 
 void _toast(BuildContext c, Object e) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(e is ApiError ? e.message : 'Cannot reach the server')));
@@ -35,8 +36,10 @@ class _LoginState extends State<LoginScreen> {
   Widget build(BuildContext context) => Scaffold(
         body: Center(
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
-            Text('Arrival', style: Theme.of(context).textTheme.displaySmall),
-            const Text('Order ahead. Skip the queue.'),
+            const Center(child: Monogram('Arrival')),
+            const SizedBox(height: 16),
+            Text('Arrival', textAlign: TextAlign.center, style: Theme.of(context).textTheme.displaySmall?.copyWith(color: green, fontWeight: FontWeight.bold)),
+            const Text('Order ahead. Skip the queue.', textAlign: TextAlign.center),
             const SizedBox(height: 24),
             TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email')),
             TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
@@ -102,12 +105,20 @@ class _HomeState extends State<HomeScreen> {
                 if (list.isEmpty) return const Center(child: Text('No outlets found'));
                 return ListView(children: [
                   for (final r in list)
-                    ListTile(
-                      title: Text(r['name']),
-                      subtitle: Text('${r['address']}\n${r['accepting_orders'] ? 'Taking orders' : 'Closed'}'),
-                      isThreeLine: true,
-                      enabled: r['accepting_orders'],
-                      onTap: () => _go(context, MenuScreen(id: r['id'], name: r['name'])),
+                    Card(
+                      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(12),
+                        leading: Monogram(r['name']),
+                        title: Text(r['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(r['address'], maxLines: 2, overflow: TextOverflow.ellipsis),
+                          OpenBadge(r['accepting_orders']),
+                        ]),
+                        trailing: const Icon(Icons.chevron_right),
+                        enabled: r['accepting_orders'],
+                        onTap: () => _go(context, MenuScreen(id: r['id'], name: r['name'])),
+                      ),
                     ),
                 ]);
               },
@@ -201,9 +212,12 @@ class _MenuState extends State<MenuScreen> {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           return ListView(children: [
             for (final i in snap.data as List)
-              ListTile(
-                title: Text(i['name']),
-                subtitle: Text(i['available'] ? '₹${i['price_paise'] / 100}' : 'Sold out'),
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                title: Text(i['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(i['available'] ? money(i['price_paise']) : 'Sold out'),
                 trailing: !i['available']
                     ? null
                     : Row(mainAxisSize: MainAxisSize.min, children: [
@@ -225,7 +239,7 @@ class _MenuState extends State<MenuScreen> {
                                   cart[i['id']] = ((cart[i['id']] ?? 0) + 1).clamp(1, 20);
                                 })),
                       ]),
-              ),
+              )),
           ]);
         },
       ),
@@ -236,7 +250,7 @@ class _MenuState extends State<MenuScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   OutlinedButton.icon(onPressed: busy ? null : pickTime, icon: const Icon(Icons.schedule), label: Text('Ready at ${TimeOfDay.fromDateTime(ready).format(context)}')),
-                  FilledButton(onPressed: busy ? null : () => order('online'), child: Text('Pay ₹${total / 100} online')),
+                  FilledButton(onPressed: busy ? null : () => order('online'), child: Text('Pay ${money(total)} online')),
                   TextButton(onPressed: busy ? null : () => order('counter'), child: const Text('Pay at counter instead')),
                 ]),
               ),
@@ -264,6 +278,9 @@ class _OrdersState extends State<OrdersScreen> {
     'payment_pending': 'Payment not completed',
     'refund_pending': 'Refund in progress',
     'refunded': 'Refunded',
+    'completed': 'Collected',
+    'rejected': 'Rejected by the outlet',
+    'cancelled': 'Cancelled',
   };
   final razorpay = Razorpay();
   String? paying;
@@ -353,8 +370,9 @@ class _OrdersState extends State<OrdersScreen> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('#${o['id'].substring(0, 6)}  ${o['restaurant']}', style: Theme.of(context).textTheme.titleMedium),
                         Text(labels[o['status']] ?? o['status'], style: Theme.of(context).textTheme.headlineSmall),
+                        ProgressTracker(o['status']),
                         Text([for (final i in o['items']) '${i['quantity']} × ${i['name']}'].join(', ')),
-                        Text('₹${o['total_paise'] / 100}, requested for ${_time(context, o['requested_ready_at'])}'),
+                        Text('${money(o['total_paise'])}, requested for ${_time(context, o['requested_ready_at'])}'),
                         if (const ['awaiting_acceptance', 'scheduled', 'preparing'].contains(o['status']) && o['late_min'] >= 5)
                           Text(
                               'Your order may be delayed by about ${o['late_min']} minutes because of high demand. New estimate: ${_time(context, o['estimated_ready_at'])}',
