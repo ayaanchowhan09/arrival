@@ -45,6 +45,9 @@ def create(n: NewOrder, idempotency_key: str = Header(min_length=8, max_length=6
     counter = n.payment_method == "counter"
     if counter and os.getenv("ALLOW_PAY_AT_COUNTER") != "true":
         raise HTTPException(422, "Pay at counter is disabled")
+    if counter and conn.execute("""SELECT count(*) AS n FROM orders WHERE customer_id=%s AND payment_method='counter'
+            AND status IN ('awaiting_acceptance','scheduled','preparing','ready')""", (user["id"],)).fetchone()["n"] >= 3:
+        raise HTTPException(429, "You have 3 unpaid orders in progress. Collect or cancel one first.")
     now = datetime.now(timezone.utc)
     if not now <= n.requested_ready_at <= now + timedelta(days=1):
         raise HTTPException(422, "Pick a time within the next 24 hours")

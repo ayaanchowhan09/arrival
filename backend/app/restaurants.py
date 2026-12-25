@@ -35,6 +35,8 @@ def me(user=User):
 
 @router.post("/restaurants", status_code=201)
 def register(r: Restaurant, user=User, conn=DB):
+    if conn.execute("SELECT count(*) AS n FROM restaurant_staff WHERE user_id=%s", (user["id"],)).fetchone()["n"] >= 5:
+        raise HTTPException(429, "Restaurant limit reached")
     row = conn.execute("""INSERT INTO restaurants(name,address,latitude,longitude,cuisines)
         VALUES (%s,%s,%s,%s,%s) RETURNING *""", (r.name, r.address, r.latitude, r.longitude, r.cuisines)).fetchone()
     conn.execute("INSERT INTO restaurant_staff VALUES (%s,%s,'owner')", (row["id"], user["id"]))
