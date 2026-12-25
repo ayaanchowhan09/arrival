@@ -106,3 +106,30 @@ def test_order_flow(monkeypatch):
     assert post(u + "/status", {"status": "rejected"}).status_code == 200
     assert mine()["status"] == "refunded"
     assert c.get(base + "/payments", headers=owner).json()[0]["refund"] == "processed"
+    # Notifications: queued by status changes, sent once, dead tokens removed
+    from psycopg.rows import dict_row
+    from app.notify import send_pending
+    assert post("/devices", {"token": "device-token-1"}, cust).status_code == 200
+    assert post("/devices", {"token": "dead-token-22"}, cust).status_code == 200
+    sent = []
+    def fake_send(token, text, order_id):
+        if token.startswith("dead"): return False
+        sent.append(text)
+        return True
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+        for _ in range(3):
+            send_pending(conn, fake_send)
+        assert conn.execute("SELECT count(*) AS n FROM device_tokens").fetchone()["n"] == 1
+    assert "Test: has your order ready for pickup" in sent and "Test: order was refunded" in sent
+    count = len(sent)
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+        send_pending(conn, fake_send)
+    assert len(sent) == count
+    # Unanswered orders expire. The requested time is immutable, so insert an old one directly.
+    from app.notify import expire_unanswered
+    with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, autocommit=True) as conn:
+        old = conn.execute("""INSERT INTO orders(restaurant_id,customer_id,status,total_paise,requested_ready_at,
+            estimated_ready_at,idempotency_key,request_hash) SELECT %s, id, 'awaiting_acceptance', 100,
+            now()-interval '1 day', now(), 'stale-key', 'h' FROM users LIMIT 1 RETURNING id""", (rid,)).fetchone()["id"]
+        expire_unanswered(conn)
+        assert conn.execute("SELECT status FROM orders WHERE id=%s", (old,)).fetchone()["status"] == "rejected"

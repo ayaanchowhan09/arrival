@@ -32,7 +32,7 @@ def refresh(conn, rid):
         o = conn.execute("""UPDATE orders SET estimated_ready_at=%s WHERE id=%s
             RETURNING customer_id, requested_ready_at, status""", (eta, oid)).fetchone()
         late = int((eta - o["requested_ready_at"]).total_seconds() // 60)
-        if late >= 5 and o["status"] != "payment_pending":  # stored now, sent in Phase 7
+        if 5 <= late <= 180 and o["status"] != "payment_pending":  # stored now, sent in Phase 7
             conn.execute("""INSERT INTO notifications(user_id,order_id,dedupe_key,body) VALUES (%s,%s,%s,%s)
                 ON CONFLICT (dedupe_key) DO NOTHING""", (o["customer_id"], oid, f"{oid}:delay:{late // 5}",
                 f"Your order may be delayed by approximately {late} minutes because the restaurant is currently experiencing high demand."))

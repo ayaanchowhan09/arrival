@@ -2,3 +2,6 @@
 *.db
 __pycache__/
 __pycache__/
+google-services.json
+*firebase-key*.json
+*.csv

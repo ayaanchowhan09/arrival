@@ -5,3 +5,5 @@ pyjwt[crypto]
 python-dotenv
 pytest
 httpx
+google-auth
+requests

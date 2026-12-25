@@ -1,9 +1,17 @@
 import logging
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from app import dashboard, payments, kitchen, orders, restaurants
+from app import dashboard, notify, payments, kitchen, orders, restaurants
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="Arrival API")
+@asynccontextmanager
+async def lifespan(app):
+    stop = notify.start()
+    yield
+    stop.set()
+
+app = FastAPI(title="Arrival API", lifespan=lifespan)
+app.include_router(notify.router)
 app.include_router(restaurants.router)
 app.include_router(orders.router)
 app.include_router(dashboard.router)

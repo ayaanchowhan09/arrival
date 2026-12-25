@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'api.dart';
+import 'push.dart';
 
 void _toast(BuildContext c, Object e) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(e is ApiError ? e.message : 'Cannot reach the server')));
@@ -59,6 +60,12 @@ class _HomeState extends State<HomeScreen> {
   Future<dynamic> load() => Api.call('/restaurants?q=${Uri.encodeQueryComponent(search)}');
 
   @override
+  void initState() {
+    super.initState();
+    Push.register();
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Arrival'), actions: [
           IconButton(tooltip: 'My orders', icon: const Icon(Icons.receipt_long), onPressed: () => _go(context, const OrdersScreen())),
@@ -66,6 +73,7 @@ class _HomeState extends State<HomeScreen> {
               tooltip: 'Sign out',
               icon: const Icon(Icons.logout),
               onPressed: () async {
+                await Push.unregister();
                 await Api.signOut();
                 if (!context.mounted) return;
                 Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
