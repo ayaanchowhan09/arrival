@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'config.dart';
@@ -19,6 +20,7 @@ class Api {
     _refresh = (await SharedPreferences.getInstance()).getString('refresh');
   }
 
+  static bool _googleReady = false;
   static Future<void> _auth(String path, Map<String, String> body) async {
     final res = await http
         .post(Uri.parse('$supabaseUrl/auth/v1/$path'),
@@ -36,6 +38,22 @@ class Api {
       _auth('token?grant_type=password', {'email': email, 'password': password});
   static Future<void> signUp(String email, String password) =>
       _auth('signup', {'email': email, 'password': password});
+
+  static Future<void> signInGoogle() async {
+    if (googleWebClientId.isEmpty) throw ApiError('Google sign-in is not set up yet.');
+    try {
+      if (!_googleReady) {
+        await GoogleSignIn.instance.initialize(serverClientId: googleWebClientId);
+        _googleReady = true;
+      }
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null) throw ApiError('Google sign-in failed');
+      await _auth('token?grant_type=id_token', {'provider': 'google', 'id_token': idToken});
+    } on GoogleSignInException catch (e) {
+      throw ApiError('Google sign-in failed: ${e.code.name}');
+    }
+  }
 
   static Future<void> signOut() async {
     _access = _refresh = null;

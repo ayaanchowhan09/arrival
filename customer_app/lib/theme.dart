@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
-const green = Color(0xFF123C32), turmeric = Color(0xFFF2B705), paper = Color(0xFFF5F7F4);
+const green = Color(0xFF4B22C4), turmeric = Color(0xFFFFB23E), paper = Color(0xFFF8F7FC), ink = Color(0xFF1C1830);  // brand violet and mango
 
 ThemeData arrivalTheme() => ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: green, primary: green, secondary: turmeric),
       scaffoldBackgroundColor: paper,
+      fontFamily: GoogleFonts.inter().fontFamily,
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
               minimumSize: const Size(64, 52),

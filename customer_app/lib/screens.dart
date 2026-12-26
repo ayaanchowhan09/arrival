@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'api.dart';
 import 'push.dart';
 import 'theme.dart';
+import 'brand.dart';
 
 void _toast(BuildContext c, Object e) =>
     ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(e is ApiError ? e.message : 'Cannot reach the server')));
@@ -21,6 +23,7 @@ class _LoginState extends State<LoginScreen> {
   bool busy = false;
 
   Future<void> submit(Future<void> Function(String, String) action) async {
+    FocusScope.of(context).unfocus();
     setState(() => busy = true);
     try {
       await action(email.text.trim(), password.text);
@@ -32,23 +35,102 @@ class _LoginState extends State<LoginScreen> {
     if (mounted) setState(() => busy = false);
   }
 
+  Widget field(String label, String hint, TextEditingController controller, {bool secret = false}) {
+    OutlineInputBorder border(Color color) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: color, width: 2));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontWeight: FontWeight.w600, color: ink)),
+      const SizedBox(height: 6),
+      TextField(
+        controller: controller,
+        obscureText: secret,
+        autocorrect: false,
+        textInputAction: secret ? TextInputAction.done : TextInputAction.next,
+        keyboardType: secret ? null : TextInputType.emailAddress,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: Colors.black38),
+          filled: true,
+          fillColor: paper,
+          isDense: true,
+          contentPadding: const EdgeInsets.all(16),
+          enabledBorder: border(const Color(0xFFECE9F6)),
+          focusedBorder: border(green),
+        ),
+      ),
+    ]);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
-            const Center(child: Monogram('Arrival')),
-            const SizedBox(height: 16),
-            Text('Arrival', textAlign: TextAlign.center, style: Theme.of(context).textTheme.displaySmall?.copyWith(color: green, fontWeight: FontWeight.bold)),
-            const Text('Order ahead. Skip the queue.', textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email')),
-            TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
-            const SizedBox(height: 24),
-            FilledButton(onPressed: busy ? null : () => submit(Api.signIn), child: const Text('Sign in')),
-            TextButton(onPressed: busy ? null : () => submit(Api.signUp), child: const Text('Create account')),
+  Widget build(BuildContext context) {
+    final rounded = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+    // Read above the Scaffold, which hides this value from its body.
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    return Scaffold(
+      backgroundColor: green,
+      body: SafeArea(
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, box) => Column(children: [
+            Expanded(
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Transform.scale(scale: typing ? 0.8 : 1, child: const Wordmark()),
+                      if (!typing) const SizedBox(height: 12),
+                      if (!typing) const Text('Order ahead. Skip the queue.', style: TextStyle(color: Colors.white, fontSize: 16)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 1, end: 0),
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.easeOutCubic,
+              builder: (context, v, child) => FractionalTranslation(translation: Offset(0, v), child: child),
+              child: Container(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * (typing ? 0.86 : 0.8)),
+                decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(32))),
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.fromLTRB(24, typing ? 18 : 28, 24, 24 + MediaQuery.paddingOf(context).bottom),
+                  children: [
+                    Text('Welcome back', style: GoogleFonts.spaceGrotesk(fontSize: 24, fontWeight: FontWeight.w700, color: ink)),
+                    const SizedBox(height: 16),
+                    field('Email', 'you@example.com', email),
+                    const SizedBox(height: 16),
+                    field('Password', 'Your password', password, secret: true),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: turmeric, foregroundColor: ink, minimumSize: const Size(64, 56), shape: rounded),
+                        onPressed: busy ? null : () => submit(Api.signIn),
+                        child: const Text('Sign in', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                    const SizedBox(height: 8),
+                    TextButton(
+                        onPressed: busy ? null : () => submit(Api.signUp),
+                        child: const Text('New here? Create account', style: TextStyle(fontWeight: FontWeight.w600))),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                        style: OutlinedButton.styleFrom(foregroundColor: ink, minimumSize: const Size(64, 52), shape: rounded,
+                            side: const BorderSide(color: Color(0xFFECE9F6), width: 2)),
+                        onPressed: busy ? null : () => submit((a, b) => Api.signInGoogle()),
+                        child: const Text.rich(TextSpan(children: [
+                          TextSpan(text: 'G  ', style: TextStyle(color: green, fontWeight: FontWeight.w900)),
+                          TextSpan(text: 'Continue with Google', style: TextStyle(fontWeight: FontWeight.w600)),
+                        ]))),
+                  ],
+                ),
+              ),
+            ),
           ]),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class HomeScreen extends StatefulWidget {
@@ -70,7 +152,7 @@ class _HomeState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Arrival'), actions: [
+        appBar: AppBar(backgroundColor: green, foregroundColor: Colors.white, title: const Text('Arrival', style: TextStyle(fontWeight: FontWeight.w900, fontStyle: FontStyle.italic)), actions: [
           IconButton(tooltip: 'My orders', icon: const Icon(Icons.receipt_long), onPressed: () => _go(context, const OrdersScreen())),
           IconButton(
               tooltip: 'Sign out',
@@ -83,6 +165,12 @@ class _HomeState extends State<HomeScreen> {
               }),
         ]),
         body: Column(children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            decoration: const BoxDecoration(color: green, borderRadius: BorderRadius.vertical(bottom: Radius.circular(28))),
+            child: const Text('Order now.\nWalk in, pick up.', style: TextStyle(color: Colors.white, fontSize: 30, height: 1.15, fontWeight: FontWeight.w800)),
+          ),
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
@@ -249,8 +337,12 @@ class _MenuState extends State<MenuScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Wrap(spacing: 8, children: [
+                    for (final m in const [15, 30])
+                      ActionChip(label: Text('In $m min'), onPressed: busy ? null : () => change(() => ready = DateTime.now().add(Duration(minutes: m)))),
+                  ]),
                   OutlinedButton.icon(onPressed: busy ? null : pickTime, icon: const Icon(Icons.schedule), label: Text('Ready at ${TimeOfDay.fromDateTime(ready).format(context)}')),
-                  FilledButton(onPressed: busy ? null : () => order('online'), child: Text('Pay ${money(total)} online')),
+                  FilledButton(style: FilledButton.styleFrom(backgroundColor: turmeric, foregroundColor: ink), onPressed: busy ? null : () => order('online'), child: Text('Pay ${money(total)} online')),
                   TextButton(onPressed: busy ? null : () => order('counter'), child: const Text('Pay at counter instead')),
                 ]),
               ),
@@ -301,13 +393,27 @@ class _OrdersState extends State<OrdersScreen> {
   }
 
   Future<void> paid(PaymentSuccessResponse r) async {
+    final id = paying;
+    var verified = false;
     try {
-      await Api.call('/orders/$paying/verify',
+      await Api.call('/orders/$id/verify',
           body: {'razorpay_payment_id': r.paymentId, 'razorpay_signature': r.signature});
+      verified = true;
     } catch (e) {
       if (mounted) _toast(context, e);
     }
     await load();
+    if (!verified || !mounted) return;
+    final found = (orders ?? []).where((o) => o['id'] == id);
+    if (found.isEmpty) return;
+    await Navigator.push(
+        context,
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 300),
+          reverseTransitionDuration: const Duration(milliseconds: 600),
+          pageBuilder: (c, a, b) => SuccessScreen(outlet: found.first['restaurant'], time: _time(context, found.first['requested_ready_at'])),
+          transitionsBuilder: (c, a, b, child) => FadeTransition(opacity: a, child: child),
+        ));
   }
 
   Future<void> check(String id) async {
