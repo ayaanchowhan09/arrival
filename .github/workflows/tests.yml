@@ -13,7 +13,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres:pg@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: {python-version: "3.12"}
       - run: for f in db/schema.sql db/002_phase2.sql db/003_notifications.sql; do psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f $f; done
       - run: pip install -r backend/requirements.txt
